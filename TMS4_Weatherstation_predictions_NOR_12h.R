@@ -96,7 +96,9 @@ tomst_nor_daily <- rx_tomst_23_clean |>
   ) |>
   summarise(
     T1_mean = mean(TMS_T1, na.rm = TRUE),
+    T1_mean_12h = mean(TMS_T1[hour >= 8 & hour < 20], na.rm = TRUE),
     T2_mean = mean(TMS_T2, na.rm = TRUE),
+    T2_mean_12h = mean(TMS_T2[hour >= 8 & hour < 20], na.rm = TRUE),
     T3_mean_24h = mean(TMS_T3, na.rm = TRUE),
     T3_mean_12h = mean(TMS_T3[hour >= 8 & hour < 20], 
                        na.rm = TRUE),
@@ -209,6 +211,60 @@ predict_logger <- function(id){
   )
 }
 
+
+
+predict_logger <- function(id){
+  
+  # data from one logger
+  dat_logger <- compare_temp |>
+    filter(unique_plot_ID == id)
+  
+  # models: one per sensor
+  m_T1 <- lm(
+    T1_mean_12h ~ Tmean_12h + Radiation + WindSpd,
+    data = dat_logger
+  )
+  
+  m_T2 <- lm(
+    T2_mean_12h ~ Tmean_12h + Radiation + WindSpd,
+    data = dat_logger
+  )
+  
+  m_T3 <- lm(
+    T3_mean_12h ~ Tmean_12h + Radiation + WindSpd,
+    data = dat_logger
+  )
+  
+  # metadata (one row per logger)
+  meta <- dat_logger |>
+    distinct(unique_plot_ID, site, treat_warming, treat_competition, added_focals)
+  
+  # climate data for that site
+  newdata <- climate_23_daily |>
+    filter(site == meta$site)
+  
+  # predictions
+  pred_T1 <- predict(m_T1, newdata = newdata, se.fit = TRUE)
+  pred_T2 <- predict(m_T2, newdata = newdata, se.fit = TRUE)
+  pred_T3 <- predict(m_T3, newdata = newdata, se.fit = TRUE)
+  
+  # output
+  tibble(
+    unique_plot_ID = id,
+    site = meta$site,
+    treat_warming = meta$treat_warming,
+    treat_competition = meta$treat_competition,
+    added_focals = meta$added_focals,
+    date = newdata$date,
+    T1_fit = pred_T1$fit,
+    T1_se.fit = pred_T1$se.fit,
+    T2_fit = pred_T2$fit,
+    T2_se.fit = pred_T2$se.fit,
+    fit = pred_T3$fit,
+    se.fit = pred_T3$se.fit
+  )
+}
+
 # does the prediction
 predict_logger(logger_ids[1])
 
@@ -231,6 +287,12 @@ pred_logger2 <- pred_logger |>
 tms_pred_clean <- pred_logger2 |>
   select(date, site, treat_warming, treat_competition, added_focals, temp_mean, unique_plot_ID, logger_type)
 
+tms_pred_clean <- pred_logger2 |>
+  select(
+    date, site, treat_warming, treat_competition,
+    added_focals, temp_mean, T1_fit, T2_fit,
+    unique_plot_ID, logger_type
+  )
 
 # real tms data
 tms_real <- tomst_nor_daily |> 
@@ -238,6 +300,14 @@ tms_real <- tomst_nor_daily |>
   rename(temp_mean = T3_mean_12h) |> 
   select(date, site, treat_warming, treat_competition, added_focals, temp_mean, unique_plot_ID, logger_type)
 
+tms_real <- tomst_nor_daily |>
+  mutate(logger_type = "tms_real") |>
+  rename(temp_mean = T3_mean_12h) |>
+  select(
+    date, site, treat_warming, treat_competition,
+    added_focals, temp_mean, T1_mean_12h, T2_mean_12h,
+    unique_plot_ID, logger_type
+  )
 
 # tomst_range_by_treat <- tomst_nor_daily |>
 #   group_by(site, treat_warming, treat_competition) |>
@@ -320,6 +390,27 @@ tms_real <- tomst_nor_daily |>
   select(date, site, treat_warming, treat_competition, added_focals, unique_plot_ID, temp_mean_real, logger_type)
 
 
+
+# predicted data
+tms_pred <- pred_logger |>
+  mutate(logger_type = "tms_predicted") |>
+  rename(temp_mean_pred = fit) |>
+  select(
+    date, site, treat_warming, treat_competition,
+    added_focals, unique_plot_ID,
+    temp_mean_pred, T1_fit, T2_fit, logger_type
+  )
+
+# real data
+tms_real <- tomst_nor_daily |>
+  mutate(logger_type = "tms_real") |>
+  rename(temp_mean_real = T3_mean_12h) |>
+  select(
+    date, site, treat_warming, treat_competition,
+    added_focals, unique_plot_ID,
+    temp_mean_real, T1_mean_12h, T2_mean_12h, logger_type
+  )
+
 tms_joined <- tms_pred |>
   left_join(
     tms_real,
@@ -332,6 +423,20 @@ tms_joined <- tms_pred |>
       "unique_plot_ID"
     )
   )
+
+tms_joined <- tms_joined |>
+  mutate(
+    temp_mean_used = coalesce(temp_mean_real, temp_mean_pred),
+    T1_used = coalesce(T1_mean_12h, T1_fit),
+    T2_used = coalesce(T2_mean_12h, T2_fit),
+    
+    logger_type = if_else(
+      !is.na(temp_mean_real),
+      "tms_real",
+      "tms_predicted"
+    )
+  )
+
 
 # make new column chosing pred or real and correct logger type column
 tms_joined <- tms_joined |>
@@ -357,7 +462,15 @@ tms_joined2 <- tms_joined |>
     temp_mean_used,
     logger_type)
 
-
+tms_joined2 <- tms_joined |>
+  select(
+    date, site, treat_warming, treat_competition,
+    added_focals, unique_plot_ID,
+    temp_mean_pred, temp_mean_real, temp_mean_used,
+    T1_fit, T1_mean_12h, T1_used,
+    T2_fit, T2_mean_12h, T2_used,
+    logger_type
+  )
 
 ggplot(tms_joined2,
        aes(x = date, y = temp_mean_used, color = logger_type)) +
@@ -439,7 +552,28 @@ tms_final <- tms_joined2 |>
     .groups = "drop"
   )
 
-
+tms_final <- tms_joined2 |>
+  group_by(
+    date,
+    site,
+    treat_warming,
+    treat_competition,
+    added_focals
+  ) |>
+  summarise(
+    temp_mean = mean(temp_mean_used, na.rm = TRUE),
+    TMS_T1 = mean(T1_used, na.rm = TRUE),
+    TMS_T2 = mean(T2_used, na.rm = TRUE),
+    
+    n_loggers = n(),
+    n_real = sum(logger_type == "tms_real"),
+    n_pred = sum(logger_type == "tms_predicted"),
+    
+    perc_real = 100 * n_real / n_loggers,
+    perc_pred = 100 * n_pred / n_loggers,
+    
+    .groups = "drop"
+  )
 
 
 # plot used temperature mean per treatment --------------------------------
