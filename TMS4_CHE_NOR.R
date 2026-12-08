@@ -672,14 +672,138 @@ ggplot(
 
 
 
+# CHE and NOR -------------------------------------------------------------
+
+# Combine daytime data: CHE and NOR ---------------------------------------
+
+# Combine daytime data: CHE and NOR ---------------------------------------
+
+tms_combined <- bind_rows(
+  tms_che_violin |>
+    filter(period == "day") |>
+    mutate(region = "CHE"),
+  
+  tms_nor_violin |>
+    mutate(region = "NOR")
+) |>
+  mutate(
+    region = recode(region,
+                    "CHE" = "Switzerland",
+                    "NOR" = "Norway"),
+    region = factor(region, levels = c("Norway", "Switzerland"))
+  ) |> 
+  mutate(
+    sensor = factor(
+      sensor,
+      levels = c("TMS_T1", "TMS_T2", "TMS_T3"),
+      labels = c("soil", "surface", "air")
+    )
+  ) |> 
+  mutate(
+    treat_competition = factor(
+      treat_competition,
+      levels = c("vege", "bare"),
+      labels = c("with", "without")
+    )
+  )
+tms_combined
 
 
 
+# High - low: ambient only -----------------------------------------------
+
+tms_delta_hl_combined <- tms_combined |>
+  filter(treat_warming == "ambi") |>
+  select(date, region, treat_competition, sensor, site, temperature) |>
+  pivot_wider(
+    names_from = site,
+    values_from = temperature
+  ) |>
+  mutate(
+    delta = hi - lo,
+    delta_type = "high - low"
+  )
 
 
+# Warm - ambient: high site -----------------------------------------------
+
+tms_delta_wa_combined <- tms_combined |>
+  filter(site == "hi") |>
+  select(date, region, treat_competition, sensor,
+         treat_warming, temperature) |>
+  pivot_wider(
+    names_from = treat_warming,
+    values_from = temperature
+  ) |>
+  mutate(
+    delta = warm - ambi,
+    delta_type = "warmed - ambient"
+  )
 
 
+# Combine both delta datasets ---------------------------------------------
 
+tms_delta_combined <- bind_rows(
+  tms_delta_hl_combined,
+  tms_delta_wa_combined
+) |>
+  mutate(
+    delta_type = factor(
+      delta_type,
+      levels = c("high - low", "warmed - ambient")
+    )
+  )
 
+theme_set(theme_bw(base_size = 11))
 
+delta_tms <- ggplot(
+  tms_delta_combined,
+  aes(
+    x = sensor,
+    y = delta,
+    fill = treat_competition
+  )
+) +
+  geom_violin(
+    trim = FALSE,
+    alpha = 0.6,
+    colour = NA,
+    position = position_dodge(width = 0.8)
+  ) +
+  geom_boxplot(
+    width = 0.12,
+    alpha = 0.4,
+    outlier.shape = NA,
+    linewidth = 0.2,
+    position = position_dodge(width = 0.8),
+    show.legend = FALSE
+  ) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed",
+    color = "grey66"
+  ) +
+  facet_grid(region ~ delta_type,
+             scales = "free_y") +
+  scale_fill_manual(
+    values = c(
+      "with" = "#528B8B",
+      "without" = "#CD950C"
+    )
+  )+
+  scale_y_continuous(
+    breaks = scales::breaks_width(2)
+  )+
+  labs(
+    x = "Sensor",
+    y = expression(Delta*" Temperature (°C)"),
+    fill = "Biotic interactions"
+  ) +
+  theme(
+    legend.position = "bottom")
+delta_tms
+
+# ggsave(filename = "Output/Temperature/Figures_for_manuscript/Delta_temperature_general_NOR_CHE_12h.png", 
+#       plot = delta_tms, 
+#       width = 18, height = 15, units = "cm", dpi = 600)
 
