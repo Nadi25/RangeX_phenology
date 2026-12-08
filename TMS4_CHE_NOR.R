@@ -807,3 +807,303 @@ delta_tms
 #       plot = delta_tms, 
 #       width = 18, height = 15, units = "cm", dpi = 600)
 
+
+
+
+
+
+
+# NOR: daily daytime minimum and maximum -------------------------------
+
+tms_nor_minmax <- rx_tomst_23_clean |>
+  mutate(
+    date_time = as.POSIXct(date_time),
+    date = as.Date(date_time),
+    hour = lubridate::hour(date_time)
+  ) |>
+  filter(
+    added_focals == "wf",
+    hour >= 8 & hour < 20,
+    date >= as.Date("2023-04-20"),
+    date <= as.Date("2023-09-15")
+  ) |>
+  group_by(date, site, treat_warming, treat_competition, added_focals) |>
+  summarise(
+    across(
+      c(TMS_T1, TMS_T2, TMS_T3),
+      list(
+        min = ~ min(.x, na.rm = TRUE),
+        max = ~ max(.x, na.rm = TRUE)
+      ),
+      .names = "{.fn}_{.col}"
+    ),
+    .groups = "drop"
+  )
+tms_nor_minmax
+
+
+
+# CHE: daily daytime minimum and maximum -------------------------------
+
+tms_che_minmax <- env_che_22 |>
+  group_by(date, site, treat_warming, treat_competition, added_focals) |>
+  summarise(
+    across(
+      c(TMS_T1, TMS_T2, TMS_T3),
+      list(
+        min = ~ min(.x[hour >= 8 & hour < 20], na.rm = TRUE),
+        max = ~ max(.x[hour >= 8 & hour < 20], na.rm = TRUE)
+      ),
+      .names = "{.fn}_{.col}"
+    ),
+    .groups = "drop"
+  ) |>
+  filter(
+    added_focals == "wf",
+    date >= as.Date("2022-04-15"),
+    date <= as.Date("2022-09-15")
+  )
+tms_che_minmax
+
+
+# Combine CHE and NOR ---------------------------------------------------
+
+tms_minmax_combined <- bind_rows(
+  tms_che_minmax |> mutate(region = "Switzerland"),
+  tms_nor_minmax |> mutate(region = "Norway")
+) |>
+  mutate(
+    region = factor(region, levels = c("Norway", "Switzerland"))
+  ) |>
+  pivot_longer(
+    cols = matches("^(min|max)_TMS_T[123]$"),
+    names_to = c(".value", "sensor"),
+    names_pattern = "(min|max)_(TMS_T[123])"
+  ) |>
+  mutate(
+    sensor = factor(
+      sensor,
+      levels = c("TMS_T1", "TMS_T2", "TMS_T3"),
+      labels = c("Soil", "Surface", "Air")
+    ),
+    treatment = interaction(
+      site, treat_warming, treat_competition,
+      sep = "_"
+    )
+  )
+
+minmax_tms <- ggplot(
+  tms_minmax_combined,
+  aes(
+    x = date,
+    color = treatment,
+    fill = treatment,
+    group = treatment
+  )
+) +
+  geom_ribbon(
+    aes(ymin = min, ymax = max),
+    alpha = 0.12,
+    colour = NA
+  ) +
+  geom_line(
+    aes(y = min),
+    linewidth = 0.5,
+    linetype = "dashed"
+  ) +
+  geom_line(
+    aes(y = max),
+    linewidth = 0.5
+  ) +
+  facet_grid(region ~ sensor, scales = "free_y") +
+  labs(
+    x = NULL,
+    y = "Daytime temperature (°C)",
+    color = "Treatment",
+    fill = "Treatment"
+  ) +
+  theme_bw(base_size = 11) +
+  theme(
+    legend.position = "bottom"
+  )
+
+minmax_tms
+
+# VWC per treatment -------------------------------------------------------
+
+vwc_nor <- rx_tomst_23_clean |>
+  mutate(
+    date = as.Date(date_time),
+    treatment_site_temp = paste(site, treat_warming, sep = "_")
+  ) |>
+  filter(
+    added_focals == "wf",
+    date >= as.Date("2023-04-20"),
+    date <= as.Date("2023-09-15")
+  ) |>
+  group_by(date, treatment_site_temp, treat_competition) |>
+  summarise(
+    VWC = mean(VWC, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# Plot --------------------------------------------------------------------
+
+vwc_plot <- rx_tomst_23_clean |>
+  mutate(
+    date = as.Date(date_time),
+    treatment_site_temp = paste(site, treat_warming, sep = "_")
+  ) |>
+  ggplot(
+    aes(
+      x = date,
+      y = VWC,
+      colour = treatment_site_temp,
+      group = interaction(unique_plot_ID)
+    )
+  ) +
+  geom_line(alpha = 0.6, linewidth = 0.3) +
+  facet_wrap(~ treat_competition) +
+  labs(
+    x = NULL,
+    y = "Volumetric water content (VWC)",
+    colour = "Treatment"
+  ) +
+  theme_bw(base_size = 11) +
+  theme(legend.position = "bottom")
+
+vwc_plot
+
+# Monthly mean VWC per plot -----------------------------------------------
+
+vwc_monthly <- rx_tomst_23_clean |>
+  mutate(
+    date = as.Date(date_time),
+    month = floor_date(date, unit = "month"),
+    treatment_site_temp = paste(site, treat_warming, sep = "_")
+  ) |>
+  filter(
+    added_focals == "wf",
+    date >= as.Date("2023-04-20"),
+    date <= as.Date("2023-09-15")
+  ) |>
+  group_by(
+    unique_plot_ID, month, site, treat_warming,
+    treatment_site_temp, treat_competition
+  ) |>
+  summarise(
+    VWC = mean(VWC, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  group_by(month, treatment_site_temp, treat_competition) |>
+  summarise(
+    VWC = mean(VWC, na.rm = TRUE),
+    .groups = "drop"
+  )
+# Plot --------------------------------------------------------------------
+
+vwc_monthly_plot <- ggplot(
+  vwc_monthly,
+  aes(
+    x = month,
+    y = VWC,
+    colour = treatment_site_temp,
+    group = treatment_site_temp
+  )
+) +
+  geom_line(linewidth = 0.7) +
+  geom_point(size = 2) +
+  facet_wrap(~ treat_competition) +
+  scale_x_date(date_labels = "%b", date_breaks = "1 month") +
+  labs(
+    x = NULL,
+    y = "Mean VWC",
+    colour = "Treatment"
+  ) +
+  theme_bw(base_size = 11) +
+  theme(legend.position = "bottom")
+
+vwc_monthly_plot
+
+
+###################################
+# Monthly mean VWC --------------------------------------------------------
+
+vwc_monthly <- rx_tomst_23_clean |>
+  mutate(
+    date = as.Date(date_time),
+    month = floor_date(date, unit = "month"),
+    treatment_site_temp = paste(site, treat_warming, sep = "_"),
+    treatment_site_temp = recode(
+      treatment_site_temp,
+      "hi_ambi" = "high ambient",
+      "hi_warm" = "high warmed",
+      "lo_ambi" = "low ambient"
+    )
+  ) |>
+  filter(
+    added_focals == "wf",
+    date >= as.Date("2023-04-20"),
+    date <= as.Date("2023-09-15")
+  ) |>
+  group_by(
+    unique_plot_ID, month, treatment_site_temp, treat_competition
+  ) |>
+  summarise(
+    VWC = mean(VWC, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  group_by(month, treatment_site_temp, treat_competition) |>
+  summarise(
+    VWC = mean(VWC, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(
+    treatment_site_temp_comp = paste(
+      treatment_site_temp,
+      recode(treat_competition, "vege" = "with", "bare" = "without")
+    )
+  )
+
+# Colours -----------------------------------------------------------------
+
+define_colors <- c(
+  "high ambient with" = "turquoise4",
+  "high ambient without" = lighten("turquoise4", 0.7),
+  "high warmed with" = "darkred",
+  "high warmed without" = lighten("darkred", 0.7),
+  "low ambient with" = "grey34",
+  "low ambient without" = lighten("grey34", 0.7)
+)
+
+# Plot --------------------------------------------------------------------
+
+vwc_monthly_plot <- ggplot(
+  vwc_monthly,
+  aes(
+    x = month,
+    y = VWC,
+    colour = treatment_site_temp_comp,
+    group = treatment_site_temp_comp
+  )
+) +
+  geom_line(linewidth = 0.7) +
+  geom_point(size = 2) +
+  scale_colour_manual(values = define_colors) +
+  scale_x_date(date_labels = "%b", date_breaks = "1 month") +
+  labs(
+    x = NULL,
+    y = "Mean VWC",
+    colour = "Treatment"
+  ) +
+  theme_bw(base_size = 11) +
+  theme(legend.position = "bottom")
+
+vwc_monthly_plot
+
+# ggsave(filename = "Output/Temperature/Figures_for_manuscript/Soil_moisture_NOR.png", 
+#       plot = vwc_monthly_plot, 
+#       width = 15, height = 11, units = "cm", dpi = 600)
+
+
+
