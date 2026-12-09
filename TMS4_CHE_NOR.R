@@ -1106,4 +1106,102 @@ vwc_monthly_plot
 #       width = 15, height = 11, units = "cm", dpi = 600)
 
 
+# VWC per plot and month ---------------------------------------------------
+
+vwc_violin <- rx_tomst_23_clean |>
+  mutate(
+    date = as.Date(date_time),
+    month = floor_date(date, unit = "month"),
+    treatment_site_temp = paste(site, treat_warming, sep = "_"),
+    treatment_site_temp = recode(
+      treatment_site_temp,
+      "hi_ambi" = "high ambient",
+      "hi_warm" = "high warmed",
+      "lo_ambi" = "low ambient"
+    )
+  ) |>
+  filter(
+    added_focals == "wf",
+    date >= as.Date("2023-04-20"),
+    date <= as.Date("2023-09-15")
+  ) |>
+  group_by(
+    unique_plot_ID, month, treatment_site_temp, treat_competition
+  ) |>
+  summarise(
+    VWC = mean(VWC, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(
+    treatment_site_temp_comp = paste(
+      treatment_site_temp,
+      recode(treat_competition, "vege" = "with", "bare" = "without")
+    )
+  )  |>
+  mutate(
+    month_label = factor(
+      format(month, "%b"),
+      levels = c("Apr", "May", "Jun", "Jul", "Aug", "Sep")
+    )
+  ) |>
+  mutate(
+    treatment_site_temp_comp = paste(
+      treatment_site_temp,
+      recode(treat_competition, "vege" = "with", "bare" = "without")
+    )
+  )
+
+# Violin plot -------------------------------------------------------------
+vwc_violin_plot <- ggplot(
+  vwc_violin,
+  aes(
+    x = month_label,
+    y = VWC,
+    fill = treatment_site_temp_comp,
+    group = interaction(month_label, treatment_site_temp_comp)
+  )
+) +
+  geom_violin(
+    trim = FALSE,
+    alpha = 0.7,
+    width = 1.2,
+    colour = NA,
+    position = position_dodge(width = 0.8)
+  ) +
+  geom_boxplot(
+    width = 0.12,
+    linewidth = 0.2,
+    colour = "black",
+    outlier.shape = NA,
+    position = position_dodge(width = 0.8),
+    show.legend = FALSE
+  ) +
+  facet_wrap(
+    ~ treat_competition,
+    labeller = as_labeller(c(
+      "bare" = "Without biotic interactions",
+      "vege" = "With biotic interactions"
+    ))
+  ) +
+  scale_fill_manual(values = define_colors) +
+  labs(
+    x = NULL,
+    y = "Mean VWC",
+    fill = "Treatment"
+  ) +
+  theme_bw(base_size = 11) +
+  theme(legend.position = "bottom")
+vwc_violin_plot 
+
+ggsave(filename = "Output/Temperature/Figures_for_manuscript/Soil_moisture_violin_NOR.png", 
+      plot = vwc_violin_plot, 
+      width = 17, height = 12, units = "cm", dpi = 600)
+
+
+
+
+
+
+
+
 
