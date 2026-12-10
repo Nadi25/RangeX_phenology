@@ -17,7 +17,7 @@ conflict_prefer_all("dplyr", quiet = TRUE)
 library(tidyverse)
 library(lubridate)
 library(slider) 
-
+library(colorspace)
 
 
 # import tomst data -----------------------------------------------------
@@ -1193,9 +1193,609 @@ vwc_violin_plot <- ggplot(
   theme(legend.position = "bottom")
 vwc_violin_plot 
 
-ggsave(filename = "Output/Temperature/Figures_for_manuscript/Soil_moisture_violin_NOR.png", 
-      plot = vwc_violin_plot, 
-      width = 17, height = 12, units = "cm", dpi = 600)
+# ggsave(filename = "Output/Temperature/Figures_for_manuscript/Soil_moisture_violin_NOR.png", 
+#       plot = vwc_violin_plot, 
+#       width = 17, height = 12, units = "cm", dpi = 600)
+
+
+
+
+
+####################################################
+
+# Monthly mean VWC --------------------------------------------------------
+
+vwc_monthly_che <- env_che_22 |>
+  mutate(
+    date = as.Date(date_time),
+    month = floor_date(date, unit = "month"),
+    treatment_site_temp = paste(site, treat_warming, sep = "_"),
+    treatment_site_temp = recode(
+      treatment_site_temp,
+      "hi_ambi" = "high ambient",
+      "hi_warm" = "high warmed",
+      "lo_ambi" = "low ambient"
+    )
+  ) |>
+  filter(
+    added_focals == "wf",
+    date >= as.Date("2022-04-20"),
+    date <= as.Date("2022-09-15")
+  ) |>
+  group_by(
+    unique_plot_ID, month, treatment_site_temp, treat_competition
+  ) |>
+  summarise(
+    VWC = mean(VWC, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  group_by(month, treatment_site_temp, treat_competition) |>
+  summarise(
+    VWC = mean(VWC, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(
+    treatment_site_temp_comp = paste(
+      treatment_site_temp,
+      recode(treat_competition, "vege" = "with", "bare" = "without")
+    )
+  )
+
+
+# Plot --------------------------------------------------------------------
+
+vwc_monthly_plot_che <- ggplot(
+  vwc_monthly_che,
+  aes(
+    x = month,
+    y = VWC,
+    colour = treatment_site_temp_comp,
+    group = treatment_site_temp_comp
+  )
+) +
+  geom_line(linewidth = 0.7) +
+  geom_point(size = 2) +
+  scale_colour_manual(values = define_colors) +
+  scale_x_date(date_labels = "%b", date_breaks = "1 month") +
+  labs(
+    x = NULL,
+    y = "Mean VWC",
+    colour = "Treatment"
+  ) +
+  theme_bw(base_size = 11) +
+  theme(legend.position = "bottom")
+
+vwc_monthly_plot_che
+
+
+# VWC per plot and month ---------------------------------------------------
+
+vwc_violin_che <- env_che_22 |>
+  mutate(
+    date = as.Date(date_time),
+    month = floor_date(date, unit = "month"),
+    treatment_site_temp = paste(site, treat_warming, sep = "_"),
+    treatment_site_temp = recode(
+      treatment_site_temp,
+      "hi_ambi" = "high ambient",
+      "hi_warm" = "high warmed",
+      "lo_ambi" = "low ambient"
+    )
+  ) |>
+  filter(
+    added_focals == "wf",
+    date >= as.Date("2022-04-20"),
+    date <= as.Date("2022-09-15")
+  ) |>
+  group_by(
+    unique_plot_ID, month, treatment_site_temp, treat_competition
+  ) |>
+  summarise(
+    VWC = mean(VWC, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(
+    treatment_site_temp_comp = paste(
+      treatment_site_temp,
+      recode(treat_competition, "vege" = "with", "bare" = "without")
+    )
+  )  |>
+  mutate(
+    month_label = factor(
+      format(month, "%b"),
+      levels = c("Apr", "May", "Jun", "Jul", "Aug", "Sep")
+    )
+  ) |>
+  mutate(
+    treatment_site_temp_comp = paste(
+      treatment_site_temp,
+      recode(treat_competition, "vege" = "with", "bare" = "without")
+    )
+  )
+
+# Violin plot -------------------------------------------------------------
+vwc_violin_plot_che <- ggplot(
+  vwc_violin_che,
+  aes(
+    x = month_label,
+    y = VWC,
+    fill = treatment_site_temp_comp,
+    group = interaction(month_label, treatment_site_temp_comp)
+  )
+) +
+  geom_violin(
+    aes(group = interaction(month_label, treatment_site_temp_comp)),
+    trim = FALSE,
+    alpha = 0.7,
+    width = 0.9,
+    colour = NA,
+    position = position_dodge(width = 0.9),
+    drop = FALSE
+  ) +
+  geom_boxplot(
+    aes(group = interaction(month_label, treatment_site_temp_comp)),
+    width = 0.15,
+    linewidth = 0.2,
+    colour = "black",
+    outlier.shape = NA,
+    position = position_dodge(width = 0.9),
+    show.legend = FALSE
+  ) +
+  geom_point(
+    position = position_dodge(width = 1),
+    size = 1.2,
+    colour = "black",
+    alpha = 0.6
+  )+
+  facet_wrap(
+    ~ treat_competition,
+    labeller = as_labeller(c(
+      "bare" = "Without biotic interactions",
+      "vege" = "With biotic interactions"
+    ))
+  ) +
+  scale_fill_manual(values = define_colors) +
+  labs(
+    x = NULL,
+    y = "Mean VWC",
+    fill = "Treatment"
+  ) +
+  theme_bw(base_size = 11) +
+  theme(legend.position = "bottom")
+vwc_violin_plot_che
+
+# ggsave(filename = "Output/Temperature/Figures_for_manuscript/Soil_moisture_violin_NOR.png", 
+#       plot = vwc_violin_plot, 
+#       width = 17, height = 12, units = "cm", dpi = 600)
+
+
+
+
+
+# VWC NOR and CHE ---------------------------------------------------------
+
+vwc_plot_combined <- ggplot(
+  vwc_violin_combined,
+  aes(
+    x = month_label,
+    y = VWC,
+    colour = treatment_site_temp_comp
+  )
+) +
+  geom_boxplot(
+    aes(group = interaction(month_label, treatment_site_temp_comp),
+                            fill = treatment_site_temp_comp),
+    width = 0.5,
+    alpha = 0.6,
+    outlier.shape = NA,
+    linewidth = 0.3,
+    position = position_dodge(width = 0.7),
+    show.legend = F
+  )+
+  geom_point(
+    position = position_jitterdodge(
+      jitter.width = 0.5,
+      dodge.width = 0.7
+    ),
+    alpha = 0.22,
+    size = 1.8
+  ) +
+  facet_grid(
+    region ~ treat_competition,
+    labeller = labeller(
+      treat_competition = c(
+        "bare" = "Without biotic interactions",
+        "vege" = "With biotic interactions"
+      )
+    )
+  ) +
+  scale_colour_manual(values = define_colors) +
+  scale_fill_manual(values = define_colors)+
+  labs(
+    x = NULL,
+    y = "Monthly mean soil water content (VWC)",
+    colour = "Treatment"
+  ) +
+  theme_bw(base_size = 11) +
+  theme(
+    legend.position = "bottom"
+  )
+
+vwc_plot_combined
+
+# ggsave(filename = "Output/Temperature/Figures_for_manuscript/Soil_moisture_NOR_CHE.png", 
+#       plot = vwc_plot_combined, 
+#       width = 20, height = 15, units = "cm", dpi = 600)
+
+
+
+
+
+# VWC deltas: Norway and Switzerland ---------------------------------------
+# 1. Calculate monthly mean VWC: Norway ------------------------------------
+
+vwc_monthly_nor <- rx_tomst_23_clean |>
+  mutate(
+    date = as.Date(date_time),
+    month = format(date, "%b")
+  ) |>
+  filter(
+    added_focals == "wf",
+    date >= as.Date("2023-04-20"),
+    date <= as.Date("2023-09-15")
+  ) |>
+  group_by(month, site, treat_warming, treat_competition) |>
+  summarise(
+    VWC = mean(VWC, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(region = "Norway")
+
+
+# 2. Calculate monthly mean VWC: Switzerland -------------------------------
+
+vwc_monthly_che <- env_che_22 |>
+  mutate(
+    month = format(date, "%b")
+  ) |>
+  filter(
+    added_focals == "wf",
+    date >= as.Date("2022-04-20"),
+    date <= as.Date("2022-09-15")
+  ) |>
+  group_by(month, site, treat_warming, treat_competition) |>
+  summarise(
+    VWC = mean(VWC, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(region = "Switzerland")
+
+
+# 3. Combine Norway and Switzerland ---------------------------------------
+
+vwc_monthly_combined <- bind_rows(
+  vwc_monthly_nor,
+  vwc_monthly_che
+) |>
+  mutate(
+    month = factor(
+      month,
+      levels = c("Apr", "May", "Jun", "Jul", "Aug", "Sep")
+    ),
+    region = factor(
+      region,
+      levels = c("Norway", "Switzerland")
+    )
+  )
+# 4. High - low: ambient only ---------------------------------------------
+
+vwc_delta_hl <- vwc_monthly_combined |>
+  filter(treat_warming == "ambi") |>
+  select(month, region, treat_competition, site, VWC) |>
+  pivot_wider(
+    names_from = site,
+    values_from = VWC
+  ) |>
+  mutate(
+    delta = hi - lo,
+    delta_type = "high - low"
+  ) |>
+  filter(!is.na(delta))
+
+
+# 5. Warmed - ambient: high site ------------------------------------------
+
+vwc_delta_wa <- vwc_monthly_combined |>
+  filter(site == "hi") |>
+  select(month, region, treat_competition, treat_warming, VWC) |>
+  pivot_wider(
+    names_from = treat_warming,
+    values_from = VWC
+  ) |>
+  mutate(
+    delta = warm - ambi,
+    delta_type = "warmed - ambient"
+  ) |>
+  filter(!is.na(delta))
+
+
+# 6. Combine both delta datasets ------------------------------------------
+
+vwc_delta_combined <- bind_rows(
+  vwc_delta_hl,
+  vwc_delta_wa
+) |>
+  mutate(
+    delta_type = factor(
+      delta_type,
+      levels = c("high - low", "warmed - ambient")
+    ),
+    treat_competition = factor(
+      treat_competition,
+      levels = c("vege", "bare"),
+      labels = c("with vegetation", "without vegetation")
+    )
+  )
+
+
+# 7. Plot ------------------------------------------------------------------
+
+delta_vwc <- ggplot(
+  vwc_delta_combined,
+  aes(
+    x = treat_competition,
+    y = delta,
+    fill = treat_competition
+  )
+) +
+  geom_violin(
+    trim = FALSE,
+    alpha = 0.6,
+    colour = NA
+  ) +
+  geom_boxplot(
+    width = 0.12,
+    alpha = 0.4,
+    outlier.shape = NA,
+    linewidth = 0.2
+  ) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed",
+    colour = "grey66"
+  ) +
+  facet_grid(
+    region ~ delta_type
+  ) +
+  scale_fill_manual(
+    values = c(
+      "with vegetation" = "#528B8B",
+      "without vegetation" = "#CD950C"
+    )
+  ) +
+  labs(
+    x = NULL,
+    y = expression(Delta*" VWC"),
+    fill = "Biotic interactions"
+  ) +
+  theme_bw(base_size = 11) +
+  theme(
+    legend.position = "bottom"
+  )
+
+delta_vwc
+# 7. Plot ------------------------------------------------------------------
+
+delta_vwc <- ggplot(
+  vwc_delta_combined,
+  aes(
+    x = month,
+    y = delta,
+    fill = treat_competition
+  )
+) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed",
+    colour = "grey66"
+  ) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    width = 0.7
+  ) +
+  facet_grid(
+    region ~ delta_type
+  ) +
+  scale_fill_manual(
+    values = c(
+      "with vegetation" = "#528B8B",
+      "without vegetation" = "#CD950C"
+    )
+  ) +
+  labs(
+    x = NULL,
+    y = expression(Delta*" VWC"),
+    fill = "Biotic interactions"
+  ) +
+  theme_bw(base_size = 11) +
+  theme(
+    legend.position = "bottom"
+  )
+
+delta_vwc
+
+# 8. Save figure -----------------------------------------------------------
+
+# ggsave(
+#   filename = "Output/Temperature/Figures_for_manuscript/Delta_VWC_NOR_CHE.png",
+#   plot = delta_vwc,
+#   width = 18,
+#   height = 13,
+#   units = "cm",
+#   dpi = 600
+# )
+
+
+# Monthly temperature deltas: Norway and Switzerland ----------------------
+
+# High - low: ambient only -----------------------------------------------
+
+tms_delta_hl_monthly <- tms_combined |>
+  filter(treat_warming == "ambi") |>
+  select(date, region, treat_competition, sensor, site, temperature) |>
+  pivot_wider(
+    names_from = site,
+    values_from = temperature
+  ) |>
+  mutate(
+    delta = hi - lo,
+    delta_type = "high - low"
+  )
+
+
+# Warmed - ambient: high site ---------------------------------------------
+
+tms_delta_wa_monthly <- tms_combined |>
+  filter(site == "hi") |>
+  select(date, region, treat_competition, sensor,
+         treat_warming, temperature) |>
+  pivot_wider(
+    names_from = treat_warming,
+    values_from = temperature
+  ) |>
+  mutate(
+    delta = warm - ambi,
+    delta_type = "warmed - ambient"
+  )
+
+
+# Combine daily deltas ----------------------------------------------------
+
+tms_delta_monthly <- bind_rows(
+  tms_delta_hl_monthly,
+  tms_delta_wa_monthly
+) |>
+  mutate(
+    month = floor_date(date, unit = "month"),
+    delta_type = factor(
+      delta_type,
+      levels = c("high - low", "warmed - ambient")
+    )
+  ) |>
+  group_by(
+    month, region, treat_competition, sensor, delta_type
+  ) |>
+  summarise(
+    delta = mean(delta, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+tms_delta_monthly <- tms_delta_monthly |>
+  mutate(
+    month = factor(
+      format(month, "%b"),
+      levels = c("Apr", "May", "Jun", "Jul", "Aug", "Sep")
+    )
+  )
+
+# Plot --------------------------------------------------------------------
+
+delta_tms_monthly <- ggplot(
+  tms_delta_monthly,
+  aes(
+    x = month,
+    y = delta,
+    fill = treat_competition
+  )
+) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed",
+    colour = "grey66"
+  ) +
+  geom_col(
+    position = position_dodge(width = 0.5),
+    width = 0.45
+  ) +
+  facet_grid(
+    region + sensor ~ delta_type,
+    scales = "free_y",
+    labeller = labeller(
+      sensor = c(
+        "soil" = "Soil",
+        "surface" = "Surface",
+        "air" = "Air"
+      )
+    )
+  ) +
+  scale_x_discrete(
+    drop = TRUE,
+    expand = expansion(add = 0.1)
+  ) +
+  scale_fill_manual(
+    values = c(
+      "with" = "#528B8B",
+      "without" = "#CD950C"
+    )
+  ) +
+  labs(
+    x = NULL,
+    y = expression(Delta*" Temperature (°C)"),
+    fill = "Biotic interactions"
+  ) +
+  theme_bw(base_size = 11) +
+  theme(
+    legend.position = "bottom",
+    strip.placement = "outside",
+    strip.background = element_rect(fill = "grey90")
+  )
+
+delta_tms_monthly
+
+# ggsave(filename = "Output/Temperature/Figures_for_manuscript/Temperature_delta_S_S_A_month_NOR_CHE.png", 
+#       plot = delta_tms_monthly, 
+#       width = 23, height = 20, units = "cm", dpi = 600)
+
+
+
+delta_tms_monthly2 <- ggplot(
+  tms_delta_monthly,
+  aes(
+    x = month,
+    y = delta,
+    colour = sensor,
+    group = interaction(sensor, treat_competition),
+    linetype = treat_competition
+  )
+) +
+  geom_hline(yintercept = 0, linetype = "dashed", colour = "grey66") +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 2) +
+  facet_grid(region ~ delta_type) +
+  scale_colour_manual(
+    values = c(
+      "soil" = "#528B8B",
+      "surface" = "#CD950C",
+      "air" = "#3977A8"
+    ),
+    labels = c("Soil", "Surface", "Air")
+  ) +
+  scale_linetype_manual(
+    values = c("with" = "solid", "without" = "dashed")
+  ) +
+  scale_x_discrete(drop = TRUE) +
+  labs(
+    x = NULL,
+    y = expression(Delta*" Temperature (°C)"),
+    colour = "Sensor",
+    linetype = "Biotic interactions"
+  ) +
+  theme_bw(base_size = 11) +
+  theme(legend.position = "bottom")
+delta_tms_monthly2
+
+
+
 
 
 
